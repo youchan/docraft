@@ -14,6 +14,7 @@ npm run dev        # 開発（HMR あり）
 npm run build      # out/ にビルド
 npm run preview    # ビルド結果を起動
 npm run typecheck  # 型チェック
+npm test           # テスト（一時フォルダだけを使う）
 ```
 
 | 操作 | キー |
