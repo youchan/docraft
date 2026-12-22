@@ -9,7 +9,7 @@
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "vite build --ssr test/renameLinks.test.ts --outDir node_modules/.cache/docraft-test --logLevel warn && node node_modules/.cache/docraft-test/renameLinks.test.mjs",
+    "test": "vite build --ssr test/renameLinks.test.ts --outDir node_modules/.cache/docraft-test --logLevel warn && node node_modules/.cache/docraft-test/renameLinks.test.mjs && node --import ./test/resolve-ts.mjs --test test/documentSync.test.ts",
     "postinstall": "install-electron"
   },
   "dependencies": {

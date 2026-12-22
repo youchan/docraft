@@ -8,13 +8,14 @@ import {
   shell,
   type MenuItemConstructorOptions
 } from 'electron'
-import { access, cp, mkdir, readdir, readFile, rename, rmdir, stat, unlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readdir, readFile, rename, rmdir, stat, unlink, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import { applyKey, applyTitle, applyDue, isDueString, isUuid, parseDue, parseKey, parseTitle, splitFrontmatter } from '../shared/frontmatter'
 import { IGNORED_DIRS, MD_EXTS, pageDir, scanTree } from './tree'
-import type { ContextAction, MenuCommand, OpenedFile, RenameResult, TodoItem, TodoRef, TreeEntry, WorkspaceInfo } from '../shared/api'
+import { exists, uniqueName, writeConflictCopy, writeIfUnchanged } from './noteFiles'
+import type { ContextAction, MenuCommand, OpenedFile, RenameResult, SaveResult, TodoItem, TodoRef, TreeEntry, WorkspaceInfo } from '../shared/api'
 
 const isMac = process.platform === 'darwin'
 const devServerUrl = process.env['ELECTRON_RENDERER_URL']
@@ -67,23 +68,6 @@ function assertValidName(name: unknown): string {
   const n = name.trim()
   if (!n || n === '.' || n === '..' || /[\\/]/.test(n)) throw new Error('invalid name')
   return n
-}
-
-async function exists(p: string): Promise<boolean> {
-  try {
-    await access(p)
-    return true
-  } catch {
-    return false
-  }
-}
-
-/** `base` + ext, or `base 2`, `base 3`… until it does not exist in `dir`. */
-async function uniqueName(dir: string, base: string, ext: string): Promise<string> {
-  let i = 1
-  let name = `${base}${ext}`
-  while (await exists(join(dir, name))) name = `${base} ${++i}${ext}`
-  return name
 }
 
 // ---------------------------------------------------------------------------
@@ -541,7 +525,22 @@ function registerIpc(): void {
     return readFile(assertAllowed(stateOf(e.sender), path), 'utf8')
   })
 
-  ipcMain.handle('file:save', async (e, path: unknown, content: unknown): Promise<string | null> => {
+  ipcMain.handle('file:peek', async (e, path: unknown): Promise<string | null> => {
+    return readFile(assertAllowed(stateOf(e.sender), path), 'utf8').catch((err: NodeJS.ErrnoException) => {
+      if (err.code === 'ENOENT') return null
+      throw err
+    })
+  })
+
+  ipcMain.handle('file:saveConflictCopy', async (e, path: unknown, content: unknown): Promise<OpenedFile> => {
+    if (typeof content !== 'string') throw new Error('invalid content')
+    const st = stateOf(e.sender)
+    const copy = await writeConflictCopy(st.root, assertAllowed(st, path), content)
+    st.grantedPaths.add(copy)
+    return { path: copy, content: await readFile(copy, 'utf8') }
+  })
+
+  ipcMain.handle('file:save', async (e, path: unknown, content: unknown, expected: unknown): Promise<SaveResult | null> => {
     if (typeof content !== 'string') throw new Error('invalid content')
     const st = stateOf(e.sender)
     let target: string | null = null
@@ -549,16 +548,19 @@ function registerIpc(): void {
       const abs = resolve(path)
       if (st.grantedPaths.has(abs) || isInsideRoot(st, abs)) target = abs
     }
-    if (!target) {
-      const win = BrowserWindow.fromWebContents(e.sender)
-      const opts: Electron.SaveDialogOptions = { filters: mdFilters, defaultPath: 'Untitled.md' }
-      const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
-      if (res.canceled || !res.filePath) return null
-      target = resolve(res.filePath)
-      st.grantedPaths.add(target)
+    if (target) {
+      if (typeof expected !== 'string') throw new Error('invalid expected content')
+      return writeIfUnchanged(target, content, expected) ? { status: 'saved', path: target } : { status: 'conflict' }
     }
+    // The user picks the path, and the dialog asks before replacing a file.
+    const win = BrowserWindow.fromWebContents(e.sender)
+    const opts: Electron.SaveDialogOptions = { filters: mdFilters, defaultPath: 'Untitled.md' }
+    const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
+    if (res.canceled || !res.filePath) return null
+    target = resolve(res.filePath)
+    st.grantedPaths.add(target)
     await writeFile(target, content, 'utf8')
-    return target
+    return { status: 'saved', path: target }
   })
 
   // ---- Workspace / tree ----------------------------------------------------
