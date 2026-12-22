@@ -280,7 +280,7 @@ async function collectTodoRefs(root: string): Promise<Set<string>> {
  * Delete completed TODOs older than 30 days (by their `completed:` date, else the file's mtime),
  * unless some document still refers to them with `[[todo:UUID]]`. Runs once at startup.
  */
-async function purgeCompleted(root: string): Promise<void> {
+export async function purgeCompleted(root: string): Promise<void> {
   const dir = join(root, TODO_DIR, COMPLETED_DIR)
   const now = Date.now()
   const expired: string[] = []
@@ -333,7 +333,7 @@ async function migrateTodoDir(dir: string): Promise<void> {
 }
 
 /** One-time conversion of title-named TODO files; a copy of `.todo` is kept next to it first. */
-async function migrateTodos(root: string): Promise<void> {
+export async function migrateTodos(root: string): Promise<void> {
   const dir = join(root, TODO_DIR)
   if (!(await hasLegacyTodos(dir))) return
   const d = new Date()

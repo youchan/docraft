@@ -14,7 +14,7 @@ npm run dev        # 開発（HMR あり）
 npm run build      # out/ にビルド
 npm run preview    # ビルド結果を起動
 npm run typecheck  # 型チェック
-npm test           # 名前変更時のリンク更新のテスト
+npm test
 ```
 
 | 操作 | キー |
