@@ -49,6 +49,18 @@ export interface TodoRef {
   parent: string | null
 }
 
+/** Link names to replace in one note: name as written in `[[name]]` -> new name. */
+export type LinkRenames = Record<string, string>
+
+export interface RenameResult {
+  /** The page's new path. */
+  path: string
+  /** Notes (by their path after the rename) whose links had to change, and how. Already written to disk. */
+  links: Record<string, LinkRenames>
+  /** Notes with links that could not be updated. */
+  failed: string[]
+}
+
 /** What the user picked in the file tree's context menu. */
 export type ContextAction = 'newFile' | 'rename' | 'reveal' | 'trash'
 
@@ -83,8 +95,8 @@ export interface DocraftApi {
   readTree(root: string): Promise<TreeEntry[]>
   /** Create an empty page as a child of the page `parent` (or at the top when `parent` is the root). Resolves its path. */
   createEntry(parent: string, name?: string): Promise<string>
-  /** Rename a page (its child folder follows). Resolves the new path. */
-  renameEntry(path: string, newName: string): Promise<string>
+  /** Rename a page (its child folder follows) and update the `[[links]]` in all notes that would otherwise break. */
+  renameEntry(path: string, newName: string): Promise<RenameResult>
   /** Move pages (with their children) under the page `destParent` (or the root). Resolves old path -> new path pairs. */
   moveEntries(paths: string[], destParent: string): Promise<Record<string, string>>
   /**

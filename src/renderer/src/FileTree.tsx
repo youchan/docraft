@@ -11,7 +11,9 @@ interface Props {
   onOpenFile: (path: string) => void
   /** Re-scan the folder and update `data`. */
   onRefresh: () => Promise<void>
-  /** Entries were renamed or moved on disk (old path -> new path). */
+  /** Rename a page on disk and follow up on its new path (open document, links). */
+  onRenamePage: (path: string, name: string) => Promise<void>
+  /** Entries were moved on disk (old path -> new path). */
   onPathsMoved: (moved: Record<string, string>) => void
   /** Entries were moved to the trash. */
   onPathsTrashed: (paths: string[]) => void
@@ -60,7 +62,7 @@ interface RowContextValue {
 }
 const RowContext = createContext<RowContextValue>({ activePath: null, openContextMenu: () => undefined })
 
-export function FileTree({ root, data, activePath, onOpenFile, onRefresh, onPathsMoved, onPathsTrashed }: Props) {
+export function FileTree({ root, data, activePath, onOpenFile, onRefresh, onRenamePage, onPathsMoved, onPathsTrashed }: Props) {
   const treeRef = useRef<TreeApi<TreeEntry> | null>(null)
   const [wrapRef, height] = useElementHeight<HTMLDivElement>()
   /** A just-created entry: once it shows up in `data`, reveal it and start renaming. */
@@ -178,8 +180,7 @@ export function FileTree({ root, data, activePath, onOpenFile, onRefresh, onPath
               }}
               onRename={({ id, name }) =>
                 void guard(async () => {
-                  const newPath = await api.renameEntry(id, name)
-                  onPathsMoved({ [id]: newPath, [stripExt(id)]: stripExt(newPath) })
+                  await onRenamePage(id, name)
                   await onRefresh()
                 })
               }

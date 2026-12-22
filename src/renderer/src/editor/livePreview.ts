@@ -1,4 +1,5 @@
 import { frontmatterEnd } from '../../../shared/frontmatter'
+import { isWikiLink } from '../../../shared/wikiLinks'
 import { syntaxTree } from '@codemirror/language'
 import { StateEffect, type EditorState, type Extension, type Range } from '@codemirror/state'
 import {
@@ -232,13 +233,7 @@ function buildDecorations(view: EditorView, opts: LivePreviewOptions): Decoratio
           const marks = node.getChildren('LinkMark')
 
           // Wiki link: the parser sees `[[x]]` as a Link `[x]` wrapped in one more `[` and `]`.
-          if (
-            marks.length === 2 &&
-            node.from > 0 &&
-            doc.sliceString(node.from - 1, node.from) === '[' &&
-            doc.sliceString(node.to, node.to + 1) === ']' &&
-            doc.sliceString(node.to + 1, node.to + 2) !== '('
-          ) {
+          if (isWikiLink(node, (a, b) => doc.sliceString(a, b))) {
             const inner = doc.sliceString(marks[0].to, marks[1].from)
             const { name, labelFrom } = splitWiki(inner)
             if (name) {

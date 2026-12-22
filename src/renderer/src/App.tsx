@@ -7,7 +7,8 @@ import { today } from './dueFormat'
 import { ChildBar } from './ChildBar'
 import { SubtaskBar, TodoList, TodoOverview } from './Todo'
 import { applyDue, applyTitle, parseDue, parseTitle } from '../../shared/frontmatter'
-import { buildLinkIndex, type LinkSuggestion } from './links'
+import { buildLinkIndex, dailyLinkDate, isTodoLink, type LinkSuggestion } from '../../shared/links'
+import { linkEdits } from '../../shared/wikiLinks'
 import type { MenuCommand, TodoItem, TodoRef, TreeEntry } from '../../shared/api'
 
 const api = window.docraft
@@ -119,12 +120,16 @@ export function App() {
     [setDirty, clearAutosaveTimer]
   )
 
+  /** Settles when a page rename in progress is done. Saving waits for it: the open file's path or links may be changing. */
+  const renaming = useRef<Promise<void>>(Promise.resolve())
+
   /**
    * Write pending changes to the current file. Documents without a path (Untitled) are not
    * autosaved, since that would require a save dialog.
    */
   const flushSave = useCallback(async (): Promise<void> => {
     clearAutosaveTimer()
+    await renaming.current
     const path = currentPathRef.current
     if (!dirtyRef.current || !path) return
     const text = editorRef.current?.getDoc() ?? ''
@@ -187,6 +192,7 @@ export function App() {
   )
 
   const save = useCallback(async (asNew: boolean) => {
+    await renaming.current
     if (!currentPathRef.current) return // nothing open (or the read-only README)
     const saved = await api.saveFile(asNew ? null : currentPathRef.current, editorRef.current?.getDoc() ?? '')
     if (saved) {
@@ -425,22 +431,15 @@ export function App() {
     },
     [todoByUuid]
   )
-  // `[[YYYY-MM-DD]]` points at that day's daily document (created on open when missing).
-  const dailyLinkDate = useCallback((name: string): string | null => {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(name.trim())
-    if (!m) return null
-    const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])]
-    const dt = new Date(y, mo - 1, d)
-    return dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d ? name.trim() : null
-  }, [])
+  // `[[YYYY-MM-DD]]` points at that day's daily document (created on open when missing); see `dailyLinkDate`.
   const resolveLink = useCallback(
     (name: string) => {
-      if (/^todo:/i.test(name.trim())) return todoOf(name)?.id ?? null
+      if (isTodoLink(name)) return todoOf(name)?.id ?? null
       const date = dailyLinkDate(name)
       if (date && root) return `${root.replace(/[\\/]+$/, '')}/.daily/${date.slice(0, 4)}/${date.slice(5, 7)}/${date.slice(8, 10)}.md`
       return linkIndex?.resolve(name, currentPath) ?? null
     },
-    [linkIndex, currentPath, todoOf, dailyLinkDate, root]
+    [linkIndex, currentPath, todoOf, root]
   )
   const todoInfo = useCallback(
     (uuid: string) => {
@@ -472,7 +471,7 @@ export function App() {
       const target = resolveLink(name)
       if (target) void openPath(target).catch((err) => alert(`エラー: ${err instanceof Error ? err.message : String(err)}`))
     },
-    [resolveLink, openPath, dailyLinkDate, openDay]
+    [resolveLink, openPath, openDay]
   )
 
   // ---- Tree callbacks -----------------------------------------------------
@@ -485,6 +484,30 @@ export function App() {
       setCurrentPath(next)
     }
   }, [])
+
+  const renamePage = useCallback(
+    async (path: string, name: string) => {
+      await flushSave() // links in unsaved text must be on disk to be found
+      let done = (): void => undefined
+      renaming.current = new Promise((resolve) => (done = resolve))
+      let failed: string[]
+      try {
+        const res = await api.renameEntry(path, name)
+        const stripExt = (p: string): string => p.replace(/\.(md|markdown)$/i, '')
+        onPathsMoved({ [path]: res.path, [stripExt(path)]: stripExt(res.path) })
+        // The files are updated on disk; make the same edits in the open document, which may have been typed in since.
+        const cur = currentPathRef.current
+        const editor = editorRef.current
+        if (cur && editor && Object.hasOwn(res.links, cur)) editor.applyEdits(linkEdits(editor.getDoc(), res.links[cur]))
+        failed = res.failed
+      } finally {
+        done()
+      }
+      await flushSave()
+      if (failed.length > 0) alert(`名前は変更しましたが、次のノートのリンクを更新できませんでした:\n${failed.join('\n')}`)
+    },
+    [flushSave, onPathsMoved]
+  )
 
   const onPathsTrashed = useCallback(
     (paths: string[]) => {
@@ -561,6 +584,7 @@ export function App() {
                 activePath={currentPath}
                 onOpenFile={(p) => void openPath(p).catch((err) => alert(`エラー: ${err instanceof Error ? err.message : String(err)}`))}
                 onRefresh={refreshTree}
+                onRenamePage={renamePage}
                 onPathsMoved={onPathsMoved}
                 onPathsTrashed={onPathsTrashed}
               />

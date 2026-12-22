@@ -13,7 +13,8 @@ import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import { applyKey, applyTitle, applyDue, isDueString, isUuid, parseDue, parseKey, parseTitle, splitFrontmatter } from '../shared/frontmatter'
-import type { ContextAction, MenuCommand, OpenedFile, TodoItem, TodoRef, TreeEntry, WorkspaceInfo } from '../shared/api'
+import { IGNORED_DIRS, MD_EXTS, pageDir, scanTree } from './tree'
+import type { ContextAction, MenuCommand, OpenedFile, RenameResult, TodoItem, TodoRef, TreeEntry, WorkspaceInfo } from '../shared/api'
 
 const isMac = process.platform === 'darwin'
 const devServerUrl = process.env['ELECTRON_RENDERER_URL']
@@ -83,47 +84,6 @@ async function uniqueName(dir: string, base: string, ext: string): Promise<strin
   let name = `${base}${ext}`
   while (await exists(join(dir, name))) name = `${base} ${++i}${ext}`
   return name
-}
-
-// ---------------------------------------------------------------------------
-// Folder tree
-// ---------------------------------------------------------------------------
-const MD_EXTS = new Set(['.md', '.markdown'])
-const IGNORED_DIRS = new Set(['node_modules'])
-
-/** The folder that holds a page's children: same path without `.md` (`A.md` -> `A/`). */
-function pageDir(file: string): string {
-  return join(dirname(file), basename(file, extname(file)))
-}
-
-/**
- * Scan a folder as a page tree: `A.md` is a page and `A/` holds its children (also pages).
- * A folder without a matching `A.md` shows up as a page that has no file yet (`missing`).
- * Dot-entries and symlinks are skipped.
- */
-async function scanTree(dir: string): Promise<TreeEntry[]> {
-  const entries = await readdir(dir, { withFileTypes: true })
-  const dirs = new Set<string>()
-  const files = new Map<string, string>() // base name -> file name
-  for (const e of entries) {
-    if (e.name.startsWith('.')) continue
-    if (e.isDirectory()) {
-      if (!IGNORED_DIRS.has(e.name)) dirs.add(e.name)
-    } else if (e.isFile() && MD_EXTS.has(extname(e.name).toLowerCase())) {
-      const base = basename(e.name, extname(e.name))
-      if (!files.has(base)) files.set(base, e.name)
-    }
-  }
-  const out: TreeEntry[] = []
-  for (const [base, fileName] of files) {
-    const children = dirs.has(base) ? await scanTree(join(dir, base)).catch(() => []) : []
-    out.push({ id: join(dir, fileName), name: base, children })
-  }
-  for (const d of dirs) {
-    if (files.has(d)) continue
-    out.push({ id: join(dir, `${d}.md`), name: d, children: await scanTree(join(dir, d)).catch(() => []), missing: true })
-  }
-  return out.sort((a, b) => a.name.localeCompare(b.name, 'ja', { numeric: true }))
 }
 
 // ---------------------------------------------------------------------------
@@ -627,22 +587,25 @@ function registerIpc(): void {
     return target
   })
 
-  // Renaming a page renames its child folder with it.
-  ipcMain.handle('entry:rename', async (e, path: unknown, newName: unknown): Promise<string> => {
+  // Renaming a page renames its child folder with it, and updates the links that point to either.
+  ipcMain.handle('entry:rename', async (e, path: unknown, newName: unknown): Promise<RenameResult> => {
     const st = stateOf(e.sender)
     const src = assertInsideRoot(st, path)
     const ext = extname(src) || '.md'
     const name = assertValidName(newName).replace(/\.(md|markdown)$/i, '')
     const dest = join(dirname(src), name + ext)
-    if (dest === src) return src
+    if (dest === src) return { path: src, links: {}, failed: [] }
     const srcDir = pageDir(src)
     const destDir = pageDir(dest)
     const hasFile = await exists(src)
     const hasDir = await exists(srcDir)
     if ((hasFile && (await exists(dest))) || (hasDir && (await exists(destDir)))) throw new Error(`「${name}」はすでに存在します。`)
-    if (hasFile) await rename(src, dest)
-    if (hasDir) await rename(srcDir, destDir)
-    return dest
+    const { renameKeepingLinks } = await import('./renameLinks') // loads the Markdown parser only when needed
+    const updated = await renameKeepingLinks(st.root as string, { [src]: dest, [srcDir]: destDir }, async () => {
+      if (hasFile) await rename(src, dest)
+      if (hasDir) await rename(srcDir, destDir)
+    })
+    return { path: dest, ...updated }
   })
 
   // Moving a page into another page makes it a child (and brings its own children along).

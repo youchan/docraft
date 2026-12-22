@@ -14,6 +14,7 @@ npm run dev        # 開発（HMR あり）
 npm run build      # out/ にビルド
 npm run preview    # ビルド結果を起動
 npm run typecheck  # 型チェック
+npm test           # 名前変更時のリンク更新のテスト
 ```
 
 | 操作 | キー |
@@ -43,8 +44,10 @@ documents_folder = "~/docs/docraft"
 | `[[設計]]` | ドキュメントフォルダ内の `設計.md` |
 | `[[設計\|設計メモ]]` | 「設計メモ」と表示して `設計.md` を開く |
 | `[[sub/設計]]` | パスの末尾で絞り込む |
+| `[[/設計]]` | ドキュメントフォルダからの完全なパスで指定（同名のページに隠れるとき用） |
 
 - ファイル名（拡張子なし、大文字小文字は無視）で検索。ファイルを移動しても参照は壊れない
+- ページの名前を変えると、そのページ（と子ページ）への参照を全ノートで書き換える。表示名・コード内・ほかの文章は変えない
 - 同名が複数あれば、今開いているファイルと同じフォルダ → 階層が浅い順 → パス順で選ぶ
 - 見つからない参照は灰色の破線。カーソルがある行は素の `[[...]]`（⌘クリックで開く）
 - コードブロック・インラインコード内は参照にならない
@@ -66,12 +69,15 @@ documents_folder = "~/docs/docraft"
 src/
   main/index.ts        メインプロセス：ウィンドウ、メニュー、ファイル IPC、ネットワーク遮断
   preload/index.ts     contextBridge で window.docraft を公開
+  main/tree.ts         ページツリーの走査
+  main/renameLinks.ts  名前変更にあわせた [[ページ名]] の書き換え
   shared/api.ts        main / preload / renderer で共有する型
+  shared/links.ts      [[ページ名]] の解決（ファイル名検索）
+  shared/wikiLinks.ts  本文中の [[ページ名]] の検出と置換
   renderer/
     index.html         CSP 付きのエントリ
     src/main.tsx       React エントリ
     src/welcome.ts     フォルダ未設定時に表示するアプリ内 README
-    src/links.ts       [[ページ名]] の解決（ファイル名検索）
     src/App.tsx        ドキュメント状態、メニューコマンド、レイアウト
     src/Editor.tsx     CodeMirror の React ラッパー
     src/FileTree.tsx   react-arborist によるツリー

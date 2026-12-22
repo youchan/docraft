@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
-import { EditorState } from '@codemirror/state'
+import { EditorState, Transaction } from '@codemirror/state'
 import { EditorView, drawSelection, dropCursor, highlightSpecialChars, keymap } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { autocompletion, closeBrackets, closeBracketsKeymap, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
@@ -11,7 +11,8 @@ import { livePreview, refreshLinks } from './editor/livePreview'
 import { frontmatterStyle, movePastFrontmatter, replaceWholeDoc } from './editor/frontmatter'
 import { mermaidBlocks } from './editor/mermaid'
 import { tables } from './editor/tables'
-import type { LinkSuggestion } from './links'
+import type { LinkSuggestion } from '../../shared/links'
+import type { TextEdit } from '../../shared/wikiLinks'
 import { docraftHighlight } from './editor/highlight'
 
 export interface EditorHandle {
@@ -20,6 +21,8 @@ export interface EditorHandle {
   setDoc(content: string, opts?: { readOnly?: boolean }): void
   /** Replace the whole text with a minimal edit (keeps cursor and undo history). Fires onDocChange. */
   replaceDoc(content: string): void
+  /** Apply edits computed from getDoc() (keeps cursor; not undoable on its own). Fires onDocChange. */
+  applyEdits(edits: TextEdit[]): void
   focus(): void
 }
 
@@ -177,6 +180,11 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor({ initialD
       if (!view) return
       replaceWholeDoc(view, content)
       movePastFrontmatter(view)
+    },
+    applyEdits: (edits) => {
+      if (edits.length === 0) return
+      // Not in the undo history: undoing a link update would break the link, as the file stays renamed.
+      viewRef.current?.dispatch({ changes: edits, annotations: Transaction.addToHistory.of(false) })
     },
     focus: () => viewRef.current?.focus()
   }))

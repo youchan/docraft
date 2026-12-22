@@ -1,11 +1,12 @@
-import type { TreeEntry } from '../../shared/api'
+import type { TreeEntry } from './api'
 
 /**
  * Wiki links: `[[ページ名]]`, `[[ページ名|表示名]]`, `[[フォルダ/ページ名]]`.
  *
  * A link is resolved by file name (without `.md`), case-insensitively, anywhere under the
  * documents folder. A path (`[[sub/設計]]`) matches the end of a file's path relative to the folder.
- * When several files match, the one closest to the current file wins.
+ * When several files match, the one closest to the current file wins. A leading `/` (`[[/設計]]`) means the
+ * full path from the documents folder, for a page that another one of the same name would otherwise hide.
  */
 export interface LinkSuggestion {
   /** Text to put inside `[[…]]`: the file name, or its path when the name is not unique. */
@@ -36,6 +37,18 @@ interface Candidate {
 }
 
 const EXT = /\.(md|markdown)$/i
+
+/** `[[YYYY-MM-DD]]` points at that day's daily document, not at a page: the date, or null for any other name. */
+export function dailyLinkDate(name: string): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(name.trim())
+  if (!m) return null
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])]
+  const dt = new Date(y, mo - 1, d)
+  return dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d ? name.trim() : null
+}
+
+/** True for `[[todo:…]]`, which points at a TODO, not at a page. */
+export const isTodoLink = (name: string): boolean => /^todo:/i.test(name.trim())
 
 /** macOS may hand back decomposed (NFD) names; compare in NFC, ignoring case. */
 function norm(s: string): string {
@@ -99,6 +112,10 @@ export function buildLinkIndex(root: string, tree: TreeEntry[]): LinkIndex {
     resolve(name, fromPath) {
       const target = norm(slashed(name.trim()).replace(/^\/+/, '').replace(EXT, ''))
       if (!target) return null
+      if (/^[\\/]/.test(name.trim())) {
+        const exact = all.find((c) => c.rel === target)
+        if (exact) return exact.path
+      }
 
       const candidates = target.includes('/')
         ? all.filter((c) => c.rel === target || c.rel.endsWith('/' + target))
