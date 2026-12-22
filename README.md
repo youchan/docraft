@@ -53,6 +53,16 @@ documents_folder = "~/docs/docraft"
 - コードブロック・インラインコード内は参照にならない
 - 標準 Markdown の `[text](url)`・`[ ]` タスク・参照リンクとは衝突しない
 
+## ほかのアプリとの同時編集
+
+自動保存は、最後に読み書きした内容とディスク上の内容が同じときだけ上書きします。
+
+- 未保存の編集がないノートは、ディスク上で変わると自動で読み込み直す（アプリに戻ったとき、および表示中は 3 秒ごと）
+- 未保存の編集があるノートがほかのアプリで変更されたら、元のファイルには触れず、編集内容を新しいファイルに保存してそちらを開く。上部のバーから元のノートに移動できる
+  - 通常のノート: 同じフォルダの `名前 (競合コピー 日時).md`
+  - デイリー: ドキュメントフォルダ直下の `YYYY-MM-DD (競合コピー 日時).md`
+  - TODO: 同じタイトルの新しい TODO
+
 ## ファイルツリー
 
 - 指定したフォルダを左に表示（`.md` / `.markdown` とフォルダのみ。ドットファイルと `node_modules` は非表示）
@@ -68,6 +78,7 @@ documents_folder = "~/docs/docraft"
 ```
 src/
   main/index.ts        メインプロセス：ウィンドウ、メニュー、ファイル IPC、ネットワーク遮断
+  main/noteFiles.ts    上書き前の確認と競合コピーの作成
   preload/index.ts     contextBridge で window.docraft を公開
   main/tree.ts         ページツリーの走査
   main/renameLinks.ts  名前変更にあわせた [[ページ名]] の書き換え
@@ -79,6 +90,7 @@ src/
     src/main.tsx       React エントリ
     src/welcome.ts     フォルダ未設定時に表示するアプリ内 README
     src/App.tsx        ドキュメント状態、メニューコマンド、レイアウト
+    src/documentSync.ts 開いているノートとファイルの同期（自動保存・再読み込み・競合）
     src/Editor.tsx     CodeMirror の React ラッパー
     src/FileTree.tsx   react-arborist によるツリー
     src/editor/
@@ -93,7 +105,7 @@ src/
 - CSP: `default-src 'self'`、`connect-src 'self'`
 - `contextIsolation: true` / `nodeIntegration: false` / `sandbox: true`
 - ページ遷移と新規ウィンドウを禁止、権限要求（カメラ・通知など）はすべて拒否
-- ファイルの書き込みは、ダイアログでユーザーが選んだパスにだけ許可
+- ファイルの書き込みは、設定したフォルダ配下と、ダイアログでユーザーが選んだパス（とその競合コピー）にだけ許可
 - 自動アップデートやテレメトリは入っていない
 
 ## ライブプレビューの対応状況

@@ -1,16 +1,16 @@
-import { StateField, type EditorState, type Extension, type Range } from '@codemirror/state'
+import { StateField, type Annotation, type EditorState, type Extension, type Range } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view'
 import { frontmatterEnd } from '../../../shared/frontmatter'
 
 /** Replace the whole text with a minimal edit (keeps the cursor and the undo history). */
-export function replaceWholeDoc(view: EditorView, content: string): void {
+export function replaceWholeDoc(view: EditorView, content: string, annotations?: Annotation<unknown>[]): void {
   const old = view.state.doc.toString()
   let a = 0
   while (a < old.length && a < content.length && old[a] === content[a]) a++
   let b = 0
   while (b < old.length - a && b < content.length - a && old[old.length - 1 - b] === content[content.length - 1 - b]) b++
   if (a === old.length && a === content.length) return
-  view.dispatch({ changes: { from: a, to: old.length - b, insert: content.slice(a, content.length - b) } })
+  view.dispatch({ changes: { from: a, to: old.length - b, insert: content.slice(a, content.length - b) }, annotations })
 }
 
 const headText = (state: EditorState): string => state.doc.sliceString(0, Math.min(state.doc.length, 2000))

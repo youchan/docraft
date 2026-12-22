@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "isolatedModules": true
   },
-  "include": ["electron.vite.config.ts", "vitest.config.mts", "test/**/*", "tests/**/*", "src/main/**/*", "src/preload/**/*", "src/shared/**/*"]
+  "include": ["electron.vite.config.ts", "vitest.config.mts", "test/**/*", "tests/**/*", "src/main/**/*", "src/preload/**/*", "src/shared/**/*", "src/renderer/src/documentSync.ts"]
 }

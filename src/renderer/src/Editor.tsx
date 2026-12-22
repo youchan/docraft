@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
-import { EditorState, Transaction } from '@codemirror/state'
+import { Annotation, EditorState, Transaction } from '@codemirror/state'
 import { EditorView, drawSelection, dropCursor, highlightSpecialChars, keymap } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { autocompletion, closeBrackets, closeBracketsKeymap, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
@@ -11,6 +11,7 @@ import { livePreview, refreshLinks } from './editor/livePreview'
 import { frontmatterStyle, movePastFrontmatter, replaceWholeDoc } from './editor/frontmatter'
 import { mermaidBlocks } from './editor/mermaid'
 import { tables } from './editor/tables'
+import { normalizeEol } from '../../shared/text'
 import type { LinkSuggestion } from '../../shared/links'
 import type { TextEdit } from '../../shared/wikiLinks'
 import { docraftHighlight } from './editor/highlight'
@@ -23,8 +24,16 @@ export interface EditorHandle {
   replaceDoc(content: string): void
   /** Apply edits computed from getDoc() (keeps cursor; not undoable on its own). Fires onDocChange. */
   applyEdits(edits: TextEdit[]): void
+  /**
+   * Show text that was changed on disk: like replaceDoc, but does not fire onDocChange, and undo skips it
+   * (so undoing one's own edit does not revert the outside one). False while an IME composition is active.
+   */
+  syncDoc(content: string): boolean
   focus(): void
 }
+
+/** Marks a change that came from disk, not from the user. */
+const fromDisk = Annotation.define<boolean>()
 
 interface Props {
   initialDoc: string
@@ -109,7 +118,7 @@ function createState(doc: string, hooks: Hooks, readOnly: boolean): EditorState 
       mermaidBlocks(),
       frontmatterStyle(),
       EditorView.updateListener.of((u) => {
-        if (u.docChanged) hooks.onChange()
+        if (u.docChanged && !u.transactions.some((t) => t.annotation(fromDisk))) hooks.onChange()
       })
     ]
   })
@@ -185,6 +194,12 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor({ initialD
       if (edits.length === 0) return
       // Not in the undo history: undoing a link update would break the link, as the file stays renamed.
       viewRef.current?.dispatch({ changes: edits, annotations: Transaction.addToHistory.of(false) })
+    },
+    syncDoc: (content) => {
+      const view = viewRef.current
+      if (!view || view.composing) return false
+      replaceWholeDoc(view, normalizeEol(content), [fromDisk.of(true), Transaction.addToHistory.of(false)])
+      return true
     },
     focus: () => viewRef.current?.focus()
   }))

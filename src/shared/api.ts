@@ -6,6 +6,9 @@ export interface OpenedFile {
   content: string
 }
 
+/** `conflict`: the file was changed by another program, so nothing was written. */
+export type SaveResult = { status: 'saved'; path: string } | { status: 'conflict' }
+
 /**
  * A page in the document tree. `id` is the absolute path of its file (`A.md`); its children
  * are the pages in the folder next to it with the same name (`A/`). `name` has no extension.
@@ -85,9 +88,16 @@ export interface DocraftApi {
   readFile(path: string): Promise<string>
   /**
    * Save content. With path = null (or a path not previously granted)
-   * a save dialog is shown. Resolves the saved path, or null when cancelled.
+   * a save dialog is shown. Resolves null when cancelled.
+   *
+   * `expected` is what the file held when it was last read or written (required unless a dialog is
+   * shown). If it holds something else by now, nothing is written and the result is `conflict`.
    */
-  saveFile(path: string | null, content: string): Promise<string | null>
+  saveFile(path: string | null, content: string, expected?: string): Promise<SaveResult | null>
+  /** Like readFile, but resolves null when the file does not exist. */
+  peekFile(path: string): Promise<string | null>
+  /** Save `content` to a new file, for when `path` was changed by another program. Resolves the new file. */
+  saveConflictCopy(path: string, content: string): Promise<OpenedFile>
 
   /** Read ~/.docraft/config.toml and scan the configured documents folder. */
   loadWorkspace(): Promise<WorkspaceInfo>
